@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CrowdBench — Testing Matcher Scores</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #34d399;
+      --amber: #fbbf24;
+      --red: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 24px;
+    }
+    .container { max-width: 1200px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; margin-bottom: 24px; }
+    h1 { margin: 0; font-size: 1.6rem; }
+    .subtitle { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+    .actions { display: flex; gap: 8px; }
+    button {
+      background: var(--accent);
+      color: #0f172a;
+      border: none;
+      padding: 8px 14px;
+      border-radius: 6px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.secondary { background: var(--card); color: var(--text); border: 1px solid var(--border); }
+    button:hover { opacity: 0.9; }
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 12px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 20px;
+    }
+    label { display: flex; flex-direction: column; font-size: 0.8rem; color: var(--muted); gap: 4px; }
+    input {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-size: 0.9rem;
+    }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .card .label { font-size: 0.8rem; color: var(--muted); }
+    .card .value { font-size: 1.4rem; font-weight: 700; margin-top: 4px; }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 20px;
+      overflow-x: auto;
+    }
+    .panel h2 { margin: 0 0 12px 0; font-size: 1.1rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      background: #334155;
+    }
+    .good { color: var(--green); }
+    .warn { color: var(--amber); }
+    .bad { color: var(--red); }
+    svg { width: 100%; height: 240px; background: var(--bg); border-radius: 8px; border: 1px solid var(--border); }
+    .legend { display: flex; gap: 16px; margin-top: 8px; font-size: 0.82rem; color: var(--muted); flex-wrap: wrap; }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>CrowdBench: Testing Matcher Scores</h1>
+        <div class="subtitle">Chronological event replay &amp; scoring comparison for Rivet Dating</div>
+      </div>
+      <div class="actions">
+        <button onclick="runSim()">Run Simulation</button>
+        <button class="secondary" onclick="exportJSON()">Export JSON</button>
+        <button class="secondary" onclick="exportCSV()">Export CSV</button>
+      </div>
+    </header>
+
+    <div class="controls">
+      <label>Random Seed <input id="seed" type="number" value="42" /></label>
+      <label>Pairs (1000-5000) <input id="num_pairs" type="number" value="1500" min="100" max="5000" /></label>
+      <label>Matchers <input id="num_matchers" type="number" value="200" min="20" max="500" /></label>
+      <label>Base Acceptance Rate <input id="base_acceptance_rate" type="number" step="0.05" value="0.20" min="0.05" max="0.95" /></label>
+      <label>Missing Feedback Rate <input id="missing_feedback_rate" type="number" step="0.05" value="0.15" min="0" max="0.8" /></label>
+      <label>Prior Strength <input id="prior_strength" type="number" step="1" value="10" min="0" max="100" /></label>
+    </div>
+
+    <div class="cards" id="summary-cards"></div>
+
+    <div class="panel">
+      <h2>Scoring Method Comparison by Archetype</h2>
+      <table id="archetype-table">
+        <thead>
+          <tr>
+            <th>Archetype</th>
+            <th>Count</th>
+            <th>Avg Resolved Votes</th>
+            <th>Raw Accuracy</th>
+            <th>Balanced Acc (Unadj)</th>
+            <th>Balanced Acc (Adj)</th>
+            <th>Avg Uncertainty (±)</th>
+            <th>Value Beyond Baseline</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <div class="panel">
+      <h2>Score Trajectories Over Time (Balanced Accuracy)</h2>
+      <svg id="chart" viewBox="0 0 800 240" preserveAspectRatio="none"></svg>
+      <div class="legend">
+        <span><i class="dot" style="background:#34d399"></i>calibrated</span>
+        <span><i class="dot" style="background:#f87171"></i>always_no</span>
+        <span><i class="dot" style="background:#fbbf24"></i>drifting</span>
+        <span><i class="dot" style="background:#38bdf8"></i>lucky_new</span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Sample Matchers (Top 25 by Resolved Votes)</h2>
+      <table id="matcher-table">
+        <thead>
+          <tr>
+            <th>Matcher</th>
+            <th>Archetype</th>
+            <th>Resolved / Total</th>
+            <th>Raw Acc</th>
+            <th>Balanced Acc</th>
+            <th>95% CI</th>
+            <th>Value Beyond Baseline</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    let lastPayload = null;
+
+    async function runSim() {
+      const params = new URLSearchParams({
+        seed: document.getElementById("seed").value,
+        num_pairs: document.getElementById("num_pairs").value,
+        num_matchers: document.getElementById("num_matchers").value,
+        base_acceptance_rate: document.getElementById("base_acceptance_rate").value,
+        missing_feedback_rate: document.getElementById("missing_feedback_rate").value,
+        prior_strength: document.getElementById("prior_strength").value,
+      });
+      const res = await fetch("/api/simulate?" + params.toString());
+      lastPayload = await res.json();
+      render(lastPayload);
+    }
+
+    function pct(v) { return (v * 100).toFixed(1) + "%"; }
+
+    function render(data) {
+      const s = data.summary;
+      document.getElementById("summary-cards").innerHTML = `
+        <div class="card"><div class="label">Resolved Pairs</div><div class="value">${s.resolved_pairs}</div></div>
+        <div class="card"><div class="label">Unresolved (Missing Feedback)</div><div class="value">${s.unresolved_pairs}</div></div>
+        <div class="card"><div class="label">Duplicate Events Ignored</div><div class="value">${s.duplicate_events_ignored}</div></div>
+        <div class="card"><div class="label">Later-Pair Prediction Lift</div><div class="value ${s.later_eval_lift > 0 ? 'good' : 'bad'}">${pct(s.later_eval_lift)}</div></div>
+      `;
+
+      const archBody = document.querySelector("#archetype-table tbody");
+      archBody.innerHTML = data.archetype_summary.map(a => `
+        <tr>
+          <td><span class="badge">${a.archetype}</span></td>
+          <td>${a.count}</td>
+          <td>${a.avg_resolved_votes}</td>
+          <td>${pct(a.avg_raw_accuracy)}</td>
+          <td>${pct(a.avg_balanced_unadjusted)}</td>
+          <td><strong>${pct(a.avg_balanced_accuracy)}</strong></td>
+          <td>±${pct(a.avg_uncertainty)}</td>
+          <td class="${a.avg_value_beyond_baseline > 0 ? 'good' : 'bad'}">${a.avg_value_beyond_baseline.toFixed(3)}</td>
+        </tr>
+      `).join("");
+
+      renderChart(data.trajectories);
+
+      const sortedMatchers = [...data.matchers].sort((a, b) => b.resolved_votes - a.resolved_votes).slice(0, 25);
+      const mBody = document.querySelector("#matcher-table tbody");
+      mBody.innerHTML = sortedMatchers.map(m => `
+        <tr>
+          <td>${m.matcher_id}</td>
+          <td><span class="badge">${m.archetype}</span></td>
+          <td>${m.resolved_votes} / ${m.total_votes}</td>
+          <td>${pct(m.raw_accuracy)}</td>
+          <td><strong>${pct(m.balanced_accuracy)}</strong></td>
+          <td>[${pct(m.balanced_accuracy_ci_low)}, ${pct(m.balanced_accuracy_ci_high)}]</td>
+          <td class="${m.value_beyond_baseline > 0 ? 'good' : 'bad'}">${m.value_beyond_baseline.toFixed(3)}</td>
+        </tr>
+      `).join("");
+    }
+
+    function renderChart(trajectories) {
+      const svg = document.getElementById("chart");
+      const colors = { calibrated: "#34d399", always_no: "#f87171", drifting: "#fbbf24", lucky_new: "#38bdf8" };
+      let paths = `<line x1="0" y1="120" x2="800" y2="120" stroke="#334155" stroke-dasharray="4 4" />`;
+      for (const [arch, pts] of Object.entries(trajectories)) {
+        if (!pts || pts.length < 2) continue;
+        const maxTs = pts[pts.length - 1].timestamp || 1;
+        const d = pts.map((p, i) => {
+          const x = (p.timestamp / maxTs) * 780 + 10;
+          const y = 230 - (p.balanced_accuracy * 220);
+          return `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
+        }).join(" ");
+        paths += `<path d="${d}" fill="none" stroke="${colors[arch] || '#fff'}" stroke-width="2.5" />`;
+      }
+      svg.innerHTML = paths;
+    }
+
+    function exportJSON() {
+      if (!lastPayload) return;
+      const blob = new Blob([JSON.stringify(lastPayload, null, 2)], { type: "application/json" });
+      downloadBlob(blob, "crowdbench_results.json");
+    }
+
+    function exportCSV() {
+      if (!lastPayload) return;
+      const headers = ["matcher_id", "archetype", "resolved_votes", "total_votes", "raw_accuracy", "balanced_accuracy", "uncertainty", "value_beyond_baseline"];
+      const rows = lastPayload.matchers.map(m => headers.map(h => m[h]).join(","));
+      const blob = new Blob([[headers.join(","), ...rows].join("\n")], { type: "text/csv" });
+      downloadBlob(blob, "crowdbench_matchers.csv");
+    }
+
+    function downloadBlob(blob, filename) {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      a.click();
+    }
+
+    runSim();
+  </script>
+</body>
+</html>
